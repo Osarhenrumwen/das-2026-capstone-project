@@ -5,6 +5,7 @@ import { Router } from "./http/router.js";
 import { registerApiRoutes } from "./http/routes.js";
 import { createMockPaymentGateway } from "./lib/mockPaymentGateway.js";
 import { createMemoryRepository } from "./repositories/memory.js";
+import { createSqliteRepository } from "./repositories/sqlite.js";
 import { createBookingService } from "./services/bookingService.js";
 import { createEventService } from "./services/eventService.js";
 import { AUTH_SECRET, DATABASE_PATH, PORT, IDENTITY_MODE } from "./config.js";
