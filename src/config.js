@@ -16,3 +16,12 @@ export const DATABASE_PATH = process.env.DATABASE_PATH || DEFAULT_DATABASE_PATH;
 // server makes a random one each time it starts, so everyone is logged out on
 // a restart.
 export const AUTH_SECRET = process.env.AUTH_SECRET || undefined;
+// Select the caller identity mechanism. Build 9 bearer authentication
+// remains the default; x-user-id can be enabled for Build 4 compatibility.
+const identityModeValue = process.env.IDENTITY_MODE || 'bearer';
+
+if (!['bearer', 'x-user-id'].includes(identityModeValue)) {
+  throw new RangeError("IDENTITY_MODE must be either 'bearer' or 'x-user-id'");
+}
+
+export const IDENTITY_MODE = identityModeValue;

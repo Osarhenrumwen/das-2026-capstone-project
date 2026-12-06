@@ -6,6 +6,7 @@
 
 import { createGuards } from './guards.js';
 import { openApiDocument } from './openapi.js';
+import { DomainError } from '../domain/errors.js';
 
 // Query strings are always text. Turn the number and flag fields into real
 // types, and let the domain rules decide whether they are valid.
@@ -24,8 +25,37 @@ function searchCriteria(query) {
   };
 }
 
-export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, now }) {
+export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, identityMode = 'bearer', now }) {
   const { optionalUser, requireUser, requireRole } = createGuards({ authSecret, now });
+   // Build 4 uses x-user-id as temporary caller identity.
+   // Later builds use verified bearer tokens and server-checked roles.
+  function getActor(request, role) {
+    if (identityMode === 'x-user-id') {
+      const userId = request.headers['x-user-id'];
+
+      if (typeof userId !== 'string' || !userId.trim()) {
+        throw new DomainError('UNAUTHENTICATED', 'The x-user-id header is required.');
+      }
+
+      return { id: userId.trim() };
+    }
+
+    return requireRole(request, role);
+  }
+
+  function getOptionalActor(request) {
+    if (identityMode === 'x-user-id') {
+      const userId = request.headers['x-user-id'];
+
+      if (typeof userId === 'string' && userId.trim()) {
+        return { id: userId.trim() };
+      }
+
+      return null;
+    }
+
+    return optionalUser(request);
+  }
 
   router.get('/openapi.json', () => ({ status: 200, body: openApiDocument }));
 
@@ -40,7 +70,7 @@ export function registerApiRoutes(router, { eventService, bookingService, authSe
   // --- Events: organizers write, everyone reads ---
   router.post('/api/events', async ({ request, body }) => ({
     status: 201,
-    body: await eventService.createEvent(requireRole(request, 'organizer').id, body),
+    body: await eventService.createEvent(getActor(request, 'organizer').id, body),
   }));
 
   router.get('/api/events', async ({ query }) => ({
@@ -54,53 +84,53 @@ export function registerApiRoutes(router, { eventService, bookingService, authSe
   // The organizer's own events, drafts included.
   router.get('/api/my/events', async ({ request }) => ({
     status: 200,
-    body: { events: await eventService.listOwnEvents(requireRole(request, 'organizer').id) },
+    body: { events: await eventService.listOwnEvents(getActor(request, 'organizer').id) },
   }));
 
   router.get('/api/events/:id', async ({ request, params }) => ({
     status: 200,
-    body: await eventService.getEvent(optionalUser(request)?.id, params.id),
+    body: await eventService.getEvent(getOptionalActor(request)?.id, params.id),
   }));
 
   router.post('/api/events/:id/tiers', async ({ request, params, body }) => ({
     status: 201,
-    body: await eventService.addTier(requireRole(request, 'organizer').id, params.id, body),
+    body: await eventService.addTier(getActor(request, 'organizer').id, params.id, body),
   }));
 
   router.post('/api/events/:id/publish', async ({ request, params }) => ({
     status: 200,
-    body: await eventService.publishEvent(requireRole(request, 'organizer').id, params.id),
+    body: await eventService.publishEvent(getActor(request, 'organizer').id, params.id),
   }));
 
   router.post('/api/events/:id/unpublish', async ({ request, params }) => ({
     status: 200,
-    body: await eventService.unpublishEvent(requireRole(request, 'organizer').id, params.id),
+    body: await eventService.unpublishEvent(getActor(request, 'organizer').id, params.id),
   }));
 
   // --- Bookings: attendees only, and only their own ---
   router.post('/api/bookings', async ({ request, body }) => ({
     status: 201,
-    body: await bookingService.book(requireRole(request, 'attendee').id, body),
+    body: await bookingService.book(getActor(request, 'attendee').id, body),
   }));
 
   router.get('/api/bookings', async ({ request }) => ({
     status: 200,
-    body: { bookings: await bookingService.listMine(requireRole(request, 'attendee').id) },
+    body: { bookings: await bookingService.listMine(getActor(request, 'attendee').id) },
   }));
 
   router.get('/api/bookings/:reference', async ({ request, params }) => ({
     status: 200,
-    body: await bookingService.getBooking(requireRole(request, 'attendee').id, params.reference),
+    body: await bookingService.getBooking(getActor(request, 'attendee').id, params.reference),
   }));
 
   router.post('/api/bookings/:reference/pay', async ({ request, params, body }) => ({
     status: 200,
-    body: await bookingService.pay(requireRole(request, 'attendee').id, params.reference, body),
+    body: await bookingService.pay(getActor(request, 'attendee').id, params.reference, body),
   }));
 
   router.post('/api/bookings/:reference/cancel', async ({ request, params }) => ({
     status: 200,
-    body: await bookingService.cancel(requireRole(request, 'attendee').id, params.reference),
+    body: await bookingService.cancel(getActor(request, 'attendee').id, params.reference),
   }));
 
   return router;
