@@ -64,3 +64,11 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **What came back:** Identified the missing `createSqliteRepository` import and added it to `src/server.js`, allowing the server to initialise the SQLite repository correctly.
 - **What was wrong (or "nothing"):** The server referenced `createSqliteRepository` without importing it. After the correction, the full suite passed all 216 tests, SQLite-backed server startup and persistence after restart were verified, and PR #6 was merged into `main`.
 
+## Build 6
+
+### Prompt 1: Build 6 frontend on mock data (`docs/build-6.md`)
+
+- **What I asked:** Build the browser frontend in plain HTML, CSS and JavaScript ES modules, using mock data through `public/js/api.js`. The work covered event browsing, search, city, price and date filters, sorting, event details, ticket quantities, booking, checkout countdown and mock payment, including sold-out and declined-payment handling.
+- **What came back:** The frontend pages, shared DOM helper, mock data and API modules, responsive styles, and frontend mock API tests. The pages use the mock API rather than calling `fetch` directly.
+- **What was wrong (or "nothing"):** Review identified missing date-filter coverage and edge cases in the mock API tests. Added date validation and inclusive end-date handling, maximum-price and sort-option validation, no-tier price handling, and tests for same-day title ordering and declined-payment retry. Browser testing also showed that the quantity input needed an explicit `step: 1`; this was added alongside the existing `min: 1` and available-seat maximum. I then verified that zero could no longer be entered, checked the booking and payment flows, and reviewed the changed frontend files. The final full test suite passed all 227 tests with 0 failures. Build 2's same-day date-sorting criterion was checked and confirmed.
+

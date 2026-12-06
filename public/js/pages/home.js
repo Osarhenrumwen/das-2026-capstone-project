@@ -1,4 +1,4 @@
-import * as api from '../api.js';
+﻿import * as api from '../api.js';
 import { el, clear, formatMoney, formatDate } from '../ui.js';
 
 const form = document.querySelector('#filters');
@@ -12,6 +12,8 @@ function readFilters() {
   return {
     q: data.get('q'),
     city: data.get('city'),
+    from: data.get('from') || undefined,
+    to: data.get('to') || undefined,
     sort: data.get('sort'),
     // The screen takes naira; the API takes whole cents. Convert once, here.
     maxPriceCents: maxNaira === '' ? undefined : Math.round(Number(maxNaira) * 100),
@@ -58,7 +60,8 @@ form.addEventListener('submit', (event) => {
   event.preventDefault();
   load();
 });
-for (const id of ['city', 'sort']) {
+
+for (const id of ['city', 'sort', 'from', 'to']) {
   document.querySelector(`#${id}`).addEventListener('change', load);
 }
 
