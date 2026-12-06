@@ -4,7 +4,7 @@ Every call the API supports, with `curl`, in the order you would use them:
 create, publish, book, pay. Start the server first:
 
 ```bash
-npm start          # listens on http://localhost:3000
+npm run start:build4          # listens on http://localhost:3000
 ```
 
 The full reference, where you can also try each call, is at http://localhost:3000/docs.

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "start:build4": "node --disable-warning=ExperimentalWarning -e      \"import('./src/server.js').then(({ startBuild4Server }) => startBuild4Server())\"",
     "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec",
     "demo": "node scripts/demo.js",
     "benchmark": "node scripts/benchmark-lookup.js",

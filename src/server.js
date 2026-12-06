@@ -4,10 +4,10 @@ import { createAppServer } from "./http/app.js";
 import { Router } from "./http/router.js";
 import { registerApiRoutes } from "./http/routes.js";
 import { createMockPaymentGateway } from "./lib/mockPaymentGateway.js";
-import { createSqliteRepository } from "./repositories/sqlite.js";
+import { createMemoryRepository } from "./repositories/memory.js";
 import { createBookingService } from "./services/bookingService.js";
 import { createEventService } from "./services/eventService.js";
-import { AUTH_SECRET, DATABASE_PATH, PORT } from "./config.js";
+import { AUTH_SECRET, DATABASE_PATH, PORT, IDENTITY_MODE } from "./config.js";
 import { createAuthService } from "./services/authService.js";
 
 // The one place where the layers are wired together. Tests call this too, and
@@ -18,6 +18,7 @@ export function createTicketingServer({
   paymentGateway = createMockPaymentGateway(),
   // The secret that signs login tokens. Tests pass their own.
   authSecret = AUTH_SECRET ?? randomBytes(32).toString("hex"),
+  identityMode = 'bearer',
 } = {}) {
   const eventService = createEventService({ repository });
   const bookingService = createBookingService({ repository, paymentGateway });
@@ -27,6 +28,7 @@ export function createTicketingServer({
     bookingService,
     authService,
     authSecret,
+    identityMode,
   });
   return createAppServer({ router });
 }
@@ -34,7 +36,10 @@ export function createTicketingServer({
 // The real server keeps its data in a SQLite file, so it survives a restart.
 export function startServer(port = PORT, databasePath = DATABASE_PATH) {
   const repository = createSqliteRepository({ path: databasePath });
-  const server = createTicketingServer({ repository });
+  const server = createTicketingServer({
+    repository,
+    identityMode: IDENTITY_MODE,
+  });
   server.on("close", () => repository.close());
   server.listen(port, () => {
     console.log(`Event ticketing server listening on port ${port}`);
@@ -56,4 +61,26 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   startServer();
+}
+// Build 4 starts with an in-memory repository and x-user-id identity.
+export function startBuild4Server(port = PORT) {
+  const repository = createMemoryRepository();
+  const server = createTicketingServer({
+    repository,
+    identityMode: 'x-user-id',
+  });
+
+  server.on("close", () => repository.close());
+
+  server.listen(port, () => {
+    console.log(`Event ticketing server listening on port ${port}`);
+    console.log("Data is stored in memory and resets when the server restarts.");
+    console.log("Caller identity is provided through the x-user-id header.");
+  });
+
+  const shutDown = () => server.close(() => process.exit(0));
+  process.once("SIGINT", shutDown);
+  process.once("SIGTERM", shutDown);
+
+  return server;
 }
