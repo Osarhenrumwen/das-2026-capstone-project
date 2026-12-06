@@ -43,7 +43,7 @@ function tierRow(event, tier) {
   const inputId = `qty-${tier.id}`;
   const message = el('p', { role: 'alert', class: 'error', text: '' });
 
-  const input = el('input', { id: inputId, name: 'quantity', type: 'number', min: 1, max, value: 1, disabled: soldOut });
+  const input = el('input', { id: inputId, name: 'quantity', type: 'number', step: 1, min: 1, max, value: 1, disabled: soldOut });
   const button = el('button', { type: 'submit', class: 'primary', disabled: soldOut, text: soldOut ? 'Sold out' : 'Book' });
 
   const form = el('form', { class: 'tier-form' }, [
