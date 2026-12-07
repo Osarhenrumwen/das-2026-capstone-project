@@ -156,6 +156,18 @@ docs/              milestones, user stories and API examples
 
 ## Build 4: try the API
 
+
+### Build 7: configure authentication
+
+The server requires an AUTH_SECRET environment variable containing at least 16 characters. Generate a strong random secret and set it in PowerShell before starting the server:
+
+```powershell
+$env:AUTH_SECRET = (node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+npm.cmd start
+```
+
+Keep the same secret while using the server. Changing it invalidates existing login tokens. The command sets the secret only for the current PowerShell session; never commit the secret to Git or put it in source code.
+
 ```bash
 npm start
 ```

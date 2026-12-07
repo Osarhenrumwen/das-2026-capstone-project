@@ -1,9 +1,11 @@
 import * as api from '../api.js';
-import { el, clear, formatMoney, formatDate, formatCountdown } from '../ui.js';
+import { el, clear, formatMoney, formatDate } from '../ui.js';
+import { renderNavigation } from '../nav.js';
+
+renderNavigation();
 
 const page = document.querySelector('#page');
 const eventId = new URLSearchParams(location.search).get('id');
-let countdownTimer = null;
 
 function showError(message) {
   clear(page);
@@ -14,9 +16,8 @@ function showError(message) {
 }
 
 async function showEvent(notice) {
-  clearInterval(countdownTimer);
   clear(page);
-  page.append(el('p', { role: 'status', class: 'status', text: 'Loading…' }));
+  page.append(el('p', { role: 'status', class: 'status', text: 'Loading...' }));
   let event;
   try {
     event = await api.getEvent(eventId);
@@ -28,7 +29,7 @@ async function showEvent(notice) {
   clear(page);
   page.append(
     el('h1', { text: event.title }),
-    el('p', { class: 'meta', text: `${event.city} · ${event.venue}` }),
+    el('p', { class: 'meta', text: `${event.city} - ${event.venue}` }),
     el('p', { class: 'meta', text: formatDate(event.startsAt) }),
     el('p', { role: 'alert', class: 'error', id: 'notice', text: notice ?? '' }),
     el('h2', { text: 'Tickets' }),
@@ -93,47 +94,14 @@ function showCheckout(event, tier, booking) {
   const checkout = document.querySelector('#checkout');
   clear(checkout);
 
-  const timer = el('p', { class: 'countdown', role: 'timer', text: '' });
-  const errorBox = el('p', { role: 'alert', class: 'error', text: '' });
-  const select = el('select', { id: 'card', name: 'card' }, [
-    el('option', { value: 'tok_success', text: 'Test card that works' }),
-    el('option', { value: 'tok_declined', text: 'Test card that is declined' }),
-  ]);
-  const payButton = el('button', { type: 'submit', class: 'primary', text: `Pay ${formatMoney(booking.amountCents)}` });
-
-  const form = el('form', { class: 'pay-form' }, [
-    el('label', { for: 'card', text: 'Payment method (test only, no real cards)' }),
-    select,
-    payButton,
-  ]);
-
-  // Count down to a fixed time, so a sleeping tab still shows the right number.
-  const holdUntil = new Date(booking.holdUntil).getTime();
-  let expired = false;
-  function tick() {
-    const seconds = Math.ceil((holdUntil - Date.now()) / 1000);
-    if (seconds <= 0) {
-      expired = true;
-      clearInterval(countdownTimer);
-      timer.textContent = 'Your hold has ended.';
-      payButton.disabled = true;
-      errorBox.textContent = 'The seats are no longer held. Please start again.';
-      checkout.append(el('p', {}, [el('a', { href: `/event?id=${encodeURIComponent(event.id)}`, text: 'Start again' })]));
-      return;
-    }
-    timer.textContent = `Seats held for ${formatCountdown(seconds)}`;
-  }
-  tick();
-  countdownTimer = setInterval(tick, 1000);
+  const pendingMessage = el('p', { class: 'meta', role: 'status', text: 'Your booking is pending payment. Complete payment to confirm your tickets.' });
 
   form.addEventListener('submit', async (submitEvent) => {
     submitEvent.preventDefault();
-    if (expired) return;
     errorBox.textContent = '';
     payButton.disabled = true;
     try {
       const paid = await api.pay(booking.reference, select.value);
-      clearInterval(countdownTimer);
       showConfirmation(event, tier, paid);
     } catch (error) {
       errorBox.textContent =
@@ -144,10 +112,10 @@ function showCheckout(event, tier, booking) {
 
   checkout.append(
     el('h2', { text: 'Checkout' }),
-    el('p', { text: `${booking.quantity} × ${tier.name} for ${event.title}` }),
+    el('p', { text: booking.quantity + ' x ' + tier.name + ' for ' + event.title }),
     el('p', { class: 'price', text: `Total ${formatMoney(booking.amountCents)}` }),
     el('p', { class: 'meta', text: `Booking reference ${booking.reference}` }),
-    timer,
+    pendingMessage,
     form,
     errorBox,
   );
@@ -158,7 +126,7 @@ function showConfirmation(event, tier, booking) {
   clear(page);
   page.append(
     el('h1', { text: 'You are booked' }),
-    el('p', { text: `${booking.quantity} × ${tier.name} for ${event.title}` }),
+    el('p', { text: booking.quantity + ' x ' + tier.name + ' for ' + event.title }),
     el('p', { class: 'price', text: `Paid ${formatMoney(booking.amountCents)}` }),
     el('p', { text: `Reference: ${booking.reference}` }),
     el('p', {}, [el('a', { href: '/', text: 'Back to all events' })]),
