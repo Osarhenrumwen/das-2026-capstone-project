@@ -36,19 +36,21 @@ export function createTicketingServer({
 
 // The real server keeps its data in a SQLite file, so it survives a restart.
 export function startServer(port = PORT, databasePath = DATABASE_PATH) {
+  if (typeof AUTH_SECRET !== 'string' || AUTH_SECRET.length < 16) {
+    throw new Error(
+      'AUTH_SECRET must be set to a string of at least 16 characters before starting the server.',
+    );
+  }
   const repository = createSqliteRepository({ path: databasePath });
   const server = createTicketingServer({
     repository,
+    authSecret: AUTH_SECRET,
     identityMode: IDENTITY_MODE,
   });
   server.on("close", () => repository.close());
   server.listen(port, () => {
     console.log(`Event ticketing server listening on port ${port}`);
     console.log(`Data is stored in ${databasePath}`);
-    if (!AUTH_SECRET)
-      console.log(
-        "AUTH_SECRET is not set: logins end when the server restarts.",
-      );
   });
 
   const shutDown = () => server.close(() => process.exit(0));

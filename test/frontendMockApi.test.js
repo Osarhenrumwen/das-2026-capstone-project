@@ -1,114 +1,291 @@
-﻿import { describe, it } from 'node:test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  it,
+} from 'node:test';
 import assert from 'node:assert/strict';
-import { mockEvents } from '../public/js/mockData.js';
+import * as api from '../public/js/api.js';
 
-// Add isolated edge-case fixtures before api.js creates its working copy.
-mockEvents.push(
-  {
-    id: 'test-same-day-zulu',
-    title: 'Zulu Test Event',
-    city: 'Test City',
-    venue: 'Test Hall',
-    startsAt: '2026-12-05T09:00:00Z',
-    status: 'published',
-    tiers: [{ id: 'test-tier-zulu', name: 'General', priceCents: 2000, capacity: 5, sold: 0, seatsLeft: 5 }],
-  },
-  {
-    id: 'test-same-day-alpha',
-    title: 'Alpha Test Event',
-    city: 'Test City',
-    venue: 'Test Hall',
-    startsAt: '2026-12-05T17:00:00Z',
-    status: 'published',
-    tiers: [{ id: 'test-tier-alpha', name: 'General', priceCents: 1000, capacity: 5, sold: 0, seatsLeft: 5 }],
-  },
-  {
-    id: 'test-no-price',
-    title: 'No Price Test Event',
-    city: 'Test City',
-    venue: 'Test Hall',
-    startsAt: '2026-12-06T10:00:00Z',
-    status: 'published',
-    tiers: [],
-  },
+const originalFetch = globalThis.fetch;
+const originalStorage = Object.getOwnPropertyDescriptor(
+  globalThis,
+  'sessionStorage',
 );
 
-const { listEvents, createBooking, pay } = await import('../public/js/api.js');
+let storage;
+let requests;
+let respond;
 
-const titles = (events) => events.map((event) => event.title);
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
 
-describe('frontend mock API', () => {
-  describe('listEvents date filtering', () => {
-    it('filters events from a date', async () => {
-      const { events } = await listEvents({ from: '2026-12-19' });
-      assert.ok(events.every((event) => event.startsAt >= '2026-12-19'));
-    });
+beforeEach(() => {
+  storage = new Map();
+  requests = [];
+  respond = () => jsonResponse({});
 
-    it('includes the whole day when the to filter is date-only', async () => {
-      const { events } = await listEvents({ to: '2026-12-05' });
-      assert.ok(events.some((event) => event.id === 'evt-lagos-tech'));
-      assert.ok(events.every((event) => event.startsAt.slice(0, 10) <= '2026-12-05'));
-    });
-
-    it('rejects impossible dates and invalid date strings', async () => {
-      await assert.rejects(listEvents({ from: '2026-02-30' }), { code: 'VALIDATION' });
-      await assert.rejects(listEvents({ to: 'yesterday-ish' }), { code: 'VALIDATION' });
-    });
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem(key) {
+        return storage.get(key) ?? null;
+      },
+      setItem(key, value) {
+        storage.set(key, String(value));
+      },
+      removeItem(key) {
+        storage.delete(key);
+      },
+    },
   });
 
-  describe('listEvents validation', () => {
-    it('rejects negative and fractional maximum prices', async () => {
-      await assert.rejects(listEvents({ maxPriceCents: -1 }), { code: 'VALIDATION' });
-      await assert.rejects(listEvents({ maxPriceCents: 1000.5 }), { code: 'VALIDATION' });
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url: String(url), options });
+    return respond(String(url), options);
+  };
+});
+
+afterEach(() => {
+  if (originalFetch) {
+    globalThis.fetch = originalFetch;
+  } else {
+    delete globalThis.fetch;
+  }
+
+  if (originalStorage) {
+    Object.defineProperty(
+      globalThis,
+      'sessionStorage',
+      originalStorage,
+    );
+  } else {
+    delete globalThis.sessionStorage;
+  }
+});
+
+describe('frontend API adapter', () => {
+  it('sends event search filters to the real API', async () => {
+    respond = () => jsonResponse({ events: [{ id: 'event-1' }] });
+
+    const result = await api.listEvents({
+      q: 'technology',
+      city: 'Lagos',
+      from: '2027-02-01',
+      to: '2027-02-28',
+      maxPriceCents: 500000,
+      onlyAvailable: true,
+      sort: 'price',
     });
 
-    it('rejects unknown sort options', async () => {
-      await assert.rejects(listEvents({ sort: 'unknown' }), { code: 'VALIDATION' });
-    });
+    assert.equal(result.events.length, 1);
+
+    const url = new URL(requests[0].url, 'http://localhost');
+
+    assert.equal(url.pathname, '/api/events');
+    assert.equal(url.searchParams.get('q'), 'technology');
+    assert.equal(url.searchParams.get('city'), 'Lagos');
+    assert.equal(url.searchParams.get('from'), '2027-02-01');
+    assert.equal(url.searchParams.get('to'), '2027-02-28');
+    assert.equal(url.searchParams.get('maxPriceCents'), '500000');
+    assert.equal(url.searchParams.get('onlyAvailable'), 'true');
+    assert.equal(url.searchParams.get('sort'), 'price');
+    assert.equal(requests[0].options.headers.Authorization, undefined);
   });
 
-  describe('listEvents sorting and filtering', () => {
-    it('keeps same-day events in title order even when their times differ', async () => {
-      const { events } = await listEvents({ from: '2026-12-05', to: '2026-12-05', sort: 'date' });
-      const sameDay = events.filter((event) => event.id.startsWith('test-same-day'));
-      assert.deepEqual(titles(sameDay), ['Alpha Test Event', 'Zulu Test Event']);
+  it('stores the token and public user after login', async () => {
+    const loginResult = {
+      token: 'signed-test-token',
+      user: {
+        id: 'user-1',
+        name: 'Ada',
+        email: 'ada@example.com',
+        role: 'attendee',
+      },
+    };
+
+    respond = () => jsonResponse(loginResult);
+
+    const result = await api.login({
+      email: 'ada@example.com',
+      password: 'password-123',
     });
 
-    it('puts events without ticket tiers last when sorting by price', async () => {
-      const { events } = await listEvents({ sort: 'price' });
-      assert.equal(events.at(-1).id, 'test-no-price');
-    });
+    assert.deepEqual(result, loginResult);
+    assert.equal(storage.get('ticketing_token'), 'signed-test-token');
+    assert.deepEqual(
+      JSON.parse(storage.get('ticketing_user')),
+      loginResult.user,
+    );
 
-    it('excludes events without ticket tiers when a maximum price is applied', async () => {
-      const { events } = await listEvents({ maxPriceCents: 500000 });
-      assert.ok(!events.some((event) => event.id === 'test-no-price'));
-    });
-
-    it('does not mutate the mock data when filtering or sorting', async () => {
-      const before = mockEvents.map((event) => event.id);
-      await listEvents({ city: 'lagos', sort: 'price' });
-      assert.deepEqual(mockEvents.map((event) => event.id), before);
-    });
+    assert.equal(requests[0].url, '/api/auth/login');
+    assert.equal(requests[0].options.method, 'POST');
+    assert.deepEqual(
+      JSON.parse(requests[0].options.body),
+      { email: 'ada@example.com', password: 'password-123' },
+    );
   });
 
-  describe('booking and payment', () => {
-    it('keeps a declined booking pending and allows a successful retry', async () => {
-      const booking = await createBooking({ tierId: 'test-tier-alpha', quantity: 2 });
-
-      await assert.rejects(pay(booking.reference, 'tok_declined'), {
-        code: 'PAYMENT_DECLINED',
-      });
-
-      const paid = await pay(booking.reference, 'tok_success');
-      assert.equal(paid.status, 'paid');
-      assert.equal(paid.reference, booking.reference);
+  it('attaches the saved bearer token to protected requests', async () => {
+    storage.set('ticketing_token', 'signed-test-token');
+    respond = () => jsonResponse({
+      id: 'user-1',
+      email: 'ada@example.com',
+      role: 'attendee',
     });
 
-    it('rejects a booking quantity greater than the available seats', async () => {
-      await assert.rejects(
-        createBooking({ tierId: 'test-tier-alpha', quantity: 4 }),
-        { code: 'SOLD_OUT' },
-      );
+    const result = await api.getCurrentUser();
+
+    assert.equal(result.id, 'user-1');
+    assert.equal(
+      requests[0].options.headers.Authorization,
+      'Bearer signed-test-token',
+    );
+    assert.equal(requests[0].url, '/api/auth/me');
+  });
+
+  it('clears the session on logout', async () => {
+    storage.set('ticketing_token', 'signed-test-token');
+    storage.set('ticketing_user', JSON.stringify({ id: 'user-1' }));
+
+    api.logout();
+
+    assert.equal(storage.has('ticketing_token'), false);
+    assert.equal(storage.has('ticketing_user'), false);
+
+    respond = () => jsonResponse({ events: [] });
+    await api.listEvents();
+
+    assert.equal(requests[0].options.headers.Authorization, undefined);
+  });
+
+  it('preserves backend error status, code and message', async () => {
+    respond = () => jsonResponse({
+      error: {
+        code: 'FORBIDDEN',
+        message: 'You cannot access this resource.',
+      },
+    }, 403);
+
+    await assert.rejects(
+      api.createEvent({ title: 'Test event' }),
+      (error) => {
+        assert.equal(error.status, 403);
+        assert.equal(error.code, 'FORBIDDEN');
+        assert.equal(error.message, 'You cannot access this resource.');
+        return true;
+      },
+    );
+  });
+
+  it('sends the correct booking and payment requests', async () => {
+    respond = (url) => {
+      if (url === '/api/bookings') {
+        return jsonResponse({ reference: 'BK-0001', status: 'pending' }, 201);
+      }
+
+      return jsonResponse({ reference: 'BK-0001', status: 'paid' });
+    };
+
+    const booking = await api.createBooking({
+      tierId: 'tier-1',
+      quantity: 2,
     });
+
+    assert.equal(booking.reference, 'BK-0001');
+    assert.equal(requests[0].url, '/api/bookings');
+    assert.equal(requests[0].options.method, 'POST');
+    assert.deepEqual(
+      JSON.parse(requests[0].options.body),
+      { tierId: 'tier-1', quantity: 2 },
+    );
+
+    const paid = await api.pay('BK-0001', 'tok_success');
+
+    assert.equal(paid.status, 'paid');
+    assert.equal(requests[1].url, '/api/bookings/BK-0001/pay');
+    assert.deepEqual(
+      JSON.parse(requests[1].options.body),
+      { paymentToken: 'tok_success' },
+    );
+  });
+
+  it('uses the correct organizer endpoints and request bodies', async () => {
+    respond = () => jsonResponse({});
+
+    await api.listMyEvents();
+    await api.createEvent({ title: 'Test event' });
+    await api.addTicketTier('event-1', {
+      name: 'General',
+      priceCents: 5000,
+      capacity: 20,
+    });
+    await api.publishEvent('event-1');
+    await api.unpublishEvent('event-1');
+
+    assert.deepEqual(
+      requests.map((request) => request.url),
+      [
+        '/api/my/events',
+        '/api/events',
+        '/api/events/event-1/tiers',
+        '/api/events/event-1/publish',
+        '/api/events/event-1/unpublish',
+      ],
+    );
+
+    assert.deepEqual(
+      JSON.parse(requests[1].options.body),
+      { title: 'Test event' },
+    );
+
+    assert.deepEqual(
+      JSON.parse(requests[2].options.body),
+      {
+        name: 'General',
+        priceCents: 5000,
+        capacity: 20,
+      },
+    );
+
+    assert.equal(requests[3].options.method, 'POST');
+    assert.equal(requests[4].options.method, 'POST');
+  });
+
+  it('sends signup details to the authentication endpoint', async () => {
+    respond = () => jsonResponse({
+      token: 'new-token',
+      user: { id: 'user-2', role: 'organizer' },
+    }, 201);
+
+    const result = await api.signup({
+      name: 'Bayo',
+      email: 'bayo@example.com',
+      password: 'password-123',
+      role: 'organizer',
+    });
+
+    assert.equal(result.token, 'new-token');
+    assert.equal(storage.get('ticketing_token'), 'new-token');
+    assert.deepEqual(
+      JSON.parse(storage.get('ticketing_user')),
+      { id: 'user-2', role: 'organizer' },
+    );
+
+    assert.equal(requests[0].url, '/api/auth/signup');
+    assert.equal(requests[0].options.method, 'POST');
+    assert.deepEqual(
+      JSON.parse(requests[0].options.body),
+      {
+        name: 'Bayo',
+        email: 'bayo@example.com',
+        password: 'password-123',
+        role: 'organizer',
+      },
+    );
   });
 });

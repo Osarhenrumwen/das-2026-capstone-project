@@ -1,5 +1,8 @@
-﻿import * as api from '../api.js';
+import * as api from '../api.js';
 import { el, clear, formatMoney, formatDate } from '../ui.js';
+import { renderNavigation } from '../nav.js';
+
+renderNavigation();
 
 const form = document.querySelector('#filters');
 const list = document.querySelector('#events');
@@ -21,13 +24,12 @@ function readFilters() {
 }
 
 function card(event) {
-  const prices = event.tiers.map((t) => t.priceCents);
-  const left = event.tiers.reduce((sum, t) => sum + t.seatsLeft, 0);
+  const left = event.seatsLeft;
   return el('li', { class: 'card' }, [
     el('h2', {}, [el('a', { href: `/event?id=${encodeURIComponent(event.id)}`, text: event.title })]),
-    el('p', { class: 'meta', text: `${event.city} · ${event.venue}` }),
+    el('p', { class: 'meta', text: `${event.city} � ${event.venue}` }),
     el('p', { class: 'meta', text: formatDate(event.startsAt) }),
-    el('p', { class: 'price', text: `From ${formatMoney(Math.min(...prices))}` }),
+    el('p', { class: 'price', text: `From ${formatMoney(event.minPriceCents)}` }),
     left === 0
       ? el('p', { class: 'badge badge-soldout', text: 'Sold out' })
       : el('p', { class: 'meta', text: `${left} seats left` }),
@@ -35,7 +37,7 @@ function card(event) {
 }
 
 async function load() {
-  status.textContent = 'Loading events…';
+  status.textContent = 'Loading events�';
   clear(list);
   try {
     const { events } = await api.listEvents(readFilters());

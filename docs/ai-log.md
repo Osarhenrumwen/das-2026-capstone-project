@@ -72,3 +72,11 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **What came back:** The frontend pages, shared DOM helper, mock data and API modules, responsive styles, and frontend mock API tests. The pages use the mock API rather than calling `fetch` directly.
 - **What was wrong (or "nothing"):** Review identified missing date-filter coverage and edge cases in the mock API tests. Added date validation and inclusive end-date handling, maximum-price and sort-option validation, no-tier price handling, and tests for same-day title ordering and declined-payment retry. Browser testing also showed that the quantity input needed an explicit `step: 1`; this was added alongside the existing `min: 1` and available-seat maximum. I then verified that zero could no longer be entered, checked the booking and payment flows, and reviewed the changed frontend files. The final full test suite passed all 227 tests with 0 failures. Build 2's same-day date-sorting criterion was checked and confirmed.
 
+
+## Build 7
+
+### Prompt 1: Build 7 implementation and review (docs/build-7.md)
+
+- **What I asked:** Implement signup and login, password hashing, signed tokens, attendee/organizer/staff roles, server-side authorization, booking privacy, and the real frontend API. Add the login, signup, My Tickets and Organizer Dashboard pages, and satisfy the Build 7 acceptance criteria.
+- **What came back:** The authentication and authorization implementation, frontend session and API modules, new pages, organizer event-management actions, and automated tests.
+- **What was wrong (or "nothing"):** Browser testing found that the homepage expected ticket-tier data that the public events endpoint did not return; corrected it to use the endpoint's summary fields. The checkout page also expected a `holdUntil` value that the backend did not provide, so I removed the unsupported countdown and kept the pending-payment message. I added startup validation requiring `AUTH_SECRET` to contain at least 16 characters before the server opens the database, and documented how to configure it. The final full test suite passed all 224 tests with 0 failures. Browser checks verified signup, login, event browsing, booking, payment, My Tickets, and organizer event creation, ticket tiers, publishing and unpublishing.

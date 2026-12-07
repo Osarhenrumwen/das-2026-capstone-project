@@ -1,0 +1,48 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Login | Event Ticketing</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">Event Ticketing</a>
+      <a href="/">All events</a>
+    </header>
+    <main>
+      <h1>Log in</h1>
+
+      <form id="login-form">
+        <div class="field">
+          <label for="email">Email address</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            required
+          >
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
+        </div>
+
+        <button type="submit" class="primary">Log in</button>
+      </form>
+
+      <p id="status" role="status" class="status" aria-live="polite"></p>
+      <p>Don't have an account? <a href="/signup">Sign up</a></p>
+    </main>
+    <script type="module" src="/js/pages/login.js"></script>
+  </body>
+</html>

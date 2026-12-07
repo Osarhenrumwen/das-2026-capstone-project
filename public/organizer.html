@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Organizer Dashboard | Event Ticketing</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">Event Ticketing</a>
+      <a href="/">Find events</a>
+    </header>
+    <main>
+      <h1>Organizer Dashboard</h1>
+      <p>Create events, manage ticket tiers and control when your events are published.</p>
+
+      <section aria-labelledby="create-event-heading">
+        <h2 id="create-event-heading">Create an event</h2>
+        <form id="create-event-form">
+          <div class="field">
+            <label for="title">Event title</label>
+            <input id="title" name="title" type="text" required>
+          </div>
+          <div class="field">
+            <label for="city">City</label>
+            <input id="city" name="city" type="text" required>
+          </div>
+          <div class="field">
+            <label for="venue">Venue</label>
+            <input id="venue" name="venue" type="text">
+          </div>
+          <div class="field">
+            <label for="startsAt">Event date and time</label>
+            <input id="startsAt" name="startsAt" type="datetime-local" required>
+          </div>
+          <button type="submit" class="primary">Create draft event</button>
+        </form>
+        <p id="create-status" role="status" class="status" aria-live="polite"></p>
+      </section>
+
+      <section aria-labelledby="my-events-heading">
+        <h2 id="my-events-heading">My events</h2>
+        <p id="events-status" role="status" class="status" aria-live="polite">Loading your events...</p>
+        <div id="events-list" class="organizer-event-list"></div>
+      </section>
+    </main>
+    <script type="module" src="/js/pages/organizer.js"></script>
+  </body>
+</html>
