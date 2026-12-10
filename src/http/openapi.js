@@ -52,6 +52,7 @@ export const openApiDocument = {
     { name: 'Accounts', description: 'Sign up, log in and say who you are.' },
     { name: 'Events', description: 'Organizers create and publish events. Anyone can search published ones.' },
     { name: 'Bookings', description: 'Attendees book, pay and cancel. Only the person who made a booking can see or change it.' },
+    { name: 'Waitlist', description: 'Attendees join sold-out ticket tiers and accept timed seat offers.' },
     { name: 'System' },
   ],
   paths: {
@@ -234,6 +235,93 @@ export const openApiDocument = {
           401: errors.unauthenticated,
           403: errors.forbidden,
           404: errors.notFound,
+        },
+      },
+    },
+    '/api/waitlist': {
+      post: {
+        tags: ['Waitlist'],
+        summary: 'Join a sold-out ticket tier waitlist',
+        description: 'Adds the authenticated attendee to the end of the waitlist for a sold-out tier. An attendee can have only one active entry per tier. (S11)',
+        operationId: 'joinWaitlist',
+        security: asUser,
+        requestBody: {
+          required: true,
+          ...json({
+            type: 'object',
+            required: ['tierId', 'quantity'],
+            properties: {
+              tierId: { type: 'string' },
+              quantity: { type: 'integer', minimum: 1, maximum: 10 },
+            },
+          }),
+        },
+        responses: {
+          201: { description: 'The new waitlist entry.', ...json(ref('WaitlistEntry')) },
+          400: errors.validation,
+          401: errors.unauthenticated,
+          404: errors.notFound,
+          409: errorResponse('The tier is not sold out, or the attendee already has an active entry.', ['NOT_SOLD_OUT', 'ALREADY_ON_WAITLIST', 'INVALID_STATE']),
+        },
+      },
+    },
+    '/api/waitlist/offers': {
+      get: {
+        tags: ['Waitlist'],
+        summary: 'List my active timed waitlist offers',
+        description: 'Returns active, unexpired waitlist offers belonging to the authenticated attendee. (S12)',
+        operationId: 'listMyWaitlistOffers',
+        security: asUser,
+        responses: {
+          200: {
+            description: 'Your active waitlist offers.',
+            ...json({
+              type: 'object',
+              required: ['offers'],
+              properties: {
+                offers: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['id', 'quantity', 'expiresAt', 'eventTitle', 'eventStartsAt', 'tierName'],
+                    properties: {
+                      id: { type: 'string' },
+                      quantity: { type: 'integer' },
+                      expiresAt: { type: 'string', format: 'date-time' },
+                      eventTitle: { type: 'string' },
+                      eventStartsAt: { type: 'string', format: 'date-time' },
+                      tierName: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            }),
+          },
+          401: errors.unauthenticated,
+          403: errors.forbidden,
+        },
+      },
+    },
+    '/api/waitlist/offers/{offerId}/accept': {
+      post: {
+        tags: ['Waitlist'],
+        summary: 'Accept a timed waitlist offer',
+        description: 'Only the attendee who owns the offer can accept it. Acceptance creates a pending booking from the seats already reserved for the offer, with a separate 10-minute payment hold. (S12)',
+        operationId: 'acceptWaitlistOffer',
+        security: asUser,
+        parameters: [{
+          name: 'offerId',
+          in: 'path',
+          required: true,
+          description: 'Waitlist offer id',
+          schema: { type: 'string' },
+        }],
+        responses: {
+          200: { description: 'The pending booking created from the accepted offer.', ...json(ref('Booking')) },
+          401: errors.unauthenticated,
+          403: errors.forbidden,
+          404: errors.notFound,
+          409: errorResponse('The offer has expired or can no longer be accepted.', ['OFFER_EXPIRED', 'INVALID_STATE']),
         },
       },
     },
@@ -436,6 +524,18 @@ export const openApiDocument = {
           capacity: { type: 'integer' },
           sold: { type: 'integer' },
           seatsLeft: { type: 'integer' },
+        },
+      },
+      WaitlistEntry: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          userId: { type: 'string' },
+          eventId: { type: 'string' },
+          tierId: { type: 'string' },
+          quantity: { type: 'integer' },
+          status: { type: 'string', enum: ['waiting', 'offered', 'fulfilled', 'removed'] },
+          createdAt: { type: 'string', format: 'date-time' },
         },
       },
       NewBooking: {
