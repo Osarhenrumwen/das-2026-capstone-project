@@ -45,6 +45,7 @@ describe('SQLite repository', () => {
       const saved = await again.bookings.getBooking('ada', booking.reference);
       assert.equal(saved.status, 'paid');
       assert.equal(saved.quantity, 2);
+      assert.equal(saved.holdUntil, booking.holdUntil);
       second.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -58,7 +59,7 @@ describe('SQLite repository', () => {
     const booking = await bookings.book('ada', { tierId: tier.id, quantity: 1 });
     const stored = await repository.findBookingByReference(booking.reference);
     assert.deepEqual(Object.keys(stored).sort(), [
-      'amountCents', 'createdAt', 'eventId', 'id', 'quantity', 'reference', 'status', 'tierId', 'userId',
+      'amountCents', 'createdAt', 'eventId', 'holdUntil', 'id', 'quantity', 'reference', 'status', 'tierId', 'userId',
     ]);
     assert.equal(await repository.findTier('missing'), undefined);
     repository.close();
@@ -90,6 +91,232 @@ describe('SQLite repository', () => {
   });
 });
 
+it('creates and retrieves waitlist entries using the expected object shape', async () => {
+  const repository = createSqliteRepository();
+  try {
+    const { events, bookings } = services(repository);
+    const { event, tier } = await publishedTier(events);
+
+    // Create the attendee first because user_id is a foreign key.
+    await bookings.book('ada', { tierId: tier.id, quantity: 1 });
+
+    assert.equal(await repository.findActiveWaitlistEntry('ada', tier.id), undefined);
+
+    const entry = {
+      id: 'waitlist-1',
+      userId: 'ada',
+      eventId: event.id,
+      tierId: tier.id,
+      quantity: 2,
+      status: 'waiting',
+      createdAt: '2026-12-09T10:00:00.000Z',
+    };
+
+    assert.deepEqual(await repository.insertWaitlistEntry(entry), entry);
+    assert.deepEqual(await repository.findActiveWaitlistEntry('ada', tier.id), entry);
+  } finally {
+    repository.close();
+  }
+});
+describe('SQLite refund repository', () => {
+  async function bookingScenario({ paid = false, quantity = 1, db } = {}) {
+    const repository = createSqliteRepository(db ? { db } : {});
+    const { events, bookings } = services(repository);
+    const { tier } = await publishedTier(events);
+    const publicBooking = await bookings.book('ada', { tierId: tier.id, quantity });
+
+    if (paid) {
+      await bookings.pay('ada', publicBooking.reference, { paymentToken: 'tok_success' });
+    }
+
+    const booking = await repository.findBookingByReference(publicBooking.reference);
+    return { repository, tier, booking };
+  }
+
+  function pendingRefund(booking, overrides = {}) {
+    return {
+      id: 'refund-1',
+      bookingId: booking.id,
+      amountCents: booking.amountCents,
+      idempotencyKey: 'refund-key-1',
+      status: 'pending',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  it('creates and retrieves refunds, and enforces idempotency', async () => {
+    const { repository, tier, booking } = await bookingScenario();
+
+    try {
+      const refund = pendingRefund(booking);
+      const created = await repository.createRefund(refund);
+
+      assert.deepEqual(created, refund);
+      assert.deepEqual(await repository.findRefundByBookingId(booking.id), refund);
+
+      // Repeating the same request returns the existing refund.
+      assert.deepEqual(await repository.createRefund(refund), refund);
+
+      // A different key cannot create another refund for the same booking.
+      await assert.rejects(
+        repository.createRefund(pendingRefund(booking, {
+          id: 'refund-2',
+          idempotencyKey: 'different-key',
+        })),
+        /A refund already exists for this booking/,
+      );
+
+      // An idempotency key cannot be reused for another booking.
+      const secondPublicBooking = await services(repository).bookings.book(
+        'ada',
+        { tierId: tier.id, quantity: 1 },
+      );
+      const secondBooking = await repository.findBookingByReference(secondPublicBooking.reference);
+
+      await assert.rejects(
+        repository.createRefund(pendingRefund(secondBooking, {
+          id: 'refund-3',
+        })),
+        /UNIQUE constraint failed: refunds.idempotency_key/,
+      );
+    } finally {
+      repository.close();
+    }
+  });
+
+  it('finalizes a refund, releases seats once, and is idempotent', async () => {
+    const { repository, tier, booking } = await bookingScenario({ paid: true, quantity: 2 });
+
+    try {
+      await repository.createRefund(pendingRefund(booking));
+
+      const result = await repository.finalizeRefund({
+        bookingId: booking.id,
+        gatewayRef: 'gateway-ref-1',
+        completedAt: '2026-12-01T11:00:00.000Z',
+      });
+
+      assert.equal(result.booking.status, 'refunded');
+      assert.equal(result.refund.status, 'succeeded');
+      assert.equal(result.refund.gatewayRef, 'gateway-ref-1');
+      assert.equal(result.refund.completedAt, '2026-12-01T11:00:00.000Z');
+      assert.equal((await repository.findTier(tier.id)).sold, 0);
+
+      // A repeated finalization returns the completed result without releasing seats again.
+      const repeated = await repository.finalizeRefund({
+        bookingId: booking.id,
+        gatewayRef: 'different-gateway-ref',
+        completedAt: '2026-12-01T12:00:00.000Z',
+      });
+
+      assert.deepEqual(repeated, result);
+      assert.equal((await repository.findTier(tier.id)).sold, 0);
+    } finally {
+      repository.close();
+    }
+  });
+
+  it('does not finalize a refund when the booking has not been paid', async () => {
+    const { repository, tier, booking } = await bookingScenario();
+
+    try {
+      await repository.createRefund(pendingRefund(booking));
+
+      const result = await repository.finalizeRefund({
+        bookingId: booking.id,
+        gatewayRef: 'gateway-ref-1',
+        completedAt: '2026-12-01T11:00:00.000Z',
+      });
+
+      assert.equal(result, undefined);
+      assert.equal((await repository.findBookingByReference(booking.reference)).status, 'pending');
+      assert.equal((await repository.findRefundByBookingId(booking.id)).status, 'pending');
+      assert.equal((await repository.findTier(tier.id)).sold, 1);
+    } finally {
+      repository.close();
+    }
+  });
+
+  it('cancels paid and pending bookings and releases each booking seat only once', async () => {
+    const { repository, tier, booking: paidBooking } = await bookingScenario({ paid: true });
+    const { bookings } = services(repository);
+
+    try {
+      const publicPendingBooking = await bookings.book('ada', {
+        tierId: tier.id,
+        quantity: 1,
+      });
+      const pendingBooking = await repository.findBookingByReference(publicPendingBooking.reference);
+
+      const cancelledPaid = await repository.cancelBookingAndReleaseSeats({
+        bookingId: paidBooking.id,
+        expectedStatus: 'paid',
+        cancelledAt: '2026-12-01T12:00:00.000Z',
+      });
+
+      assert.equal(cancelledPaid.status, 'cancelled');
+      assert.equal(cancelledPaid.cancelledAt, '2026-12-01T12:00:00.000Z');
+      assert.equal((await repository.findTier(tier.id)).sold, 1);
+
+      assert.equal(
+        await repository.cancelBookingAndReleaseSeats({
+          bookingId: paidBooking.id,
+          expectedStatus: 'paid',
+          cancelledAt: '2026-12-01T12:30:00.000Z',
+        }),
+        undefined,
+      );
+      assert.equal((await repository.findTier(tier.id)).sold, 1);
+
+      const cancelledPending = await repository.cancelBookingAndReleaseSeats({
+        bookingId: pendingBooking.id,
+        expectedStatus: 'pending',
+        cancelledAt: '2026-12-01T13:00:00.000Z',
+      });
+
+      assert.equal(cancelledPending.status, 'cancelled');
+      assert.equal((await repository.findTier(tier.id)).sold, 0);
+    } finally {
+      repository.close();
+    }
+  });
+
+  it('rolls back seat release and booking update if refund finalization fails', async () => {
+    const db = openDatabase();
+    const { repository, tier, booking } = await bookingScenario({ paid: true, db });
+
+    try {
+      await repository.createRefund(pendingRefund(booking));
+
+      // Force the final refund update to fail after the seat and booking updates.
+      db.exec(`
+        CREATE TRIGGER fail_refund_finalization
+        BEFORE UPDATE ON refunds
+        WHEN NEW.status = 'succeeded'
+        BEGIN
+          SELECT RAISE(ABORT, 'forced refund update failure');
+        END;
+      `);
+
+      await assert.rejects(
+        repository.finalizeRefund({
+          bookingId: booking.id,
+          gatewayRef: 'gateway-ref-1',
+          completedAt: '2026-12-01T11:00:00.000Z',
+        }),
+        /forced refund update failure/,
+      );
+
+      // The transaction must restore the original booking, refund and seat count.
+      assert.equal((await repository.findBookingByReference(booking.reference)).status, 'paid');
+      assert.equal((await repository.findRefundByBookingId(booking.id)).status, 'pending');
+      assert.equal((await repository.findTier(tier.id)).sold, 1);
+    } finally {
+      repository.close();
+    }
+  });
+});
 describe('database constraints', () => {
   function seededDatabase() {
     const db = openDatabase();
@@ -148,3 +375,6 @@ describe('database constraints', () => {
     db.close();
   });
 });
+
+
+

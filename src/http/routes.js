@@ -25,7 +25,7 @@ function searchCriteria(query) {
   };
 }
 
-export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, identityMode = 'bearer', now }) {
+export function registerApiRoutes(router, { eventService, bookingService, waitlistService, authService, authSecret, identityMode = 'bearer', now }) {
   const { optionalUser, requireUser, requireRole } = createGuards({ authSecret, now });
    // Build 4 uses x-user-id as temporary caller identity.
    // Later builds use verified bearer tokens and server-checked roles.
@@ -107,6 +107,24 @@ export function registerApiRoutes(router, { eventService, bookingService, authSe
     body: await eventService.unpublishEvent(getActor(request, 'organizer').id, params.id),
   }));
 
+  // --- Waitlist: attendees join sold-out ticket tiers ---
+  router.post('/api/waitlist', async ({ request, body }) => ({
+    status: 201,
+    body: await waitlistService.join(getActor(request, 'attendee').id, body),
+  }));
+  router.get('/api/waitlist/offers', async ({ request }) => ({
+  status: 200,
+  body: {
+    offers: await waitlistService.listMyOffers(
+      getActor(request, 'attendee').id,
+    ),
+  },
+  }));
+  router.post('/api/waitlist/offers/:offerId/accept', async ({ request, params }) => ({
+    status: 200,
+    body: await waitlistService.acceptOffer(getActor(request, 'attendee').id, params.offerId),
+  }));
+
   // --- Bookings: attendees only, and only their own ---
   router.post('/api/bookings', async ({ request, body }) => ({
     status: 201,
@@ -135,3 +153,5 @@ export function registerApiRoutes(router, { eventService, bookingService, authSe
 
   return router;
 }
+
+

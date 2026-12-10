@@ -34,8 +34,13 @@ const STATUS_BY_CODE = {
   NOT_FOUND: 404,
   EMAIL_TAKEN: 409,
   SOLD_OUT: 409,
+  NOT_SOLD_OUT: 409,
+  ALREADY_ON_WAITLIST: 409,
+  BOOKING_EXPIRED: 409,
+  OFFER_EXPIRED: 409,
   INVALID_STATE: 409,
   INVALID_TRANSITION: 409,
+  REFUND_FAILED: 502,
 };
 
 function sendJson(response, status, body) {
@@ -156,3 +161,5 @@ export function createAppServer({ router = new Router(), publicDirectory = DEFAU
     }
   });
 }
+
+

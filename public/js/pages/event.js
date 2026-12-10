@@ -44,6 +44,63 @@ function tierRow(event, tier) {
   const inputId = `qty-${tier.id}`;
   const message = el('p', { role: 'alert', class: 'error', text: '' });
 
+  if (soldOut) {
+    const waitlistInputId = `waitlist-qty-${tier.id}`;
+    const waitlistInput = el('input', {
+      id: waitlistInputId,
+      name: 'quantity',
+      type: 'number',
+      step: 1,
+      min: 1,
+      max: 10,
+      value: 1,
+    });
+    const waitlistButton = el('button', {
+      type: 'submit',
+      class: 'primary',
+      text: 'Join waitlist',
+    });
+    const waitlistForm = el('form', { class: 'tier-form' }, [
+      el('label', { for: waitlistInputId, text: 'Quantity' }),
+      waitlistInput,
+      waitlistButton,
+    ]);
+
+    waitlistForm.addEventListener('submit', async (submitEvent) => {
+      submitEvent.preventDefault();
+      const quantity = Number(waitlistInput.value);
+
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+        message.textContent = 'Choose between 1 and 10 tickets.';
+        return;
+      }
+
+      message.textContent = '';
+      waitlistButton.disabled = true;
+      waitlistButton.textContent = 'Joining...';
+
+      try {
+        await api.joinWaitlist({ tierId: tier.id, quantity });
+        message.textContent = 'You have joined the waitlist for this ticket tier.';
+        waitlistButton.textContent = 'Joined waitlist';
+      } catch (error) {
+        message.textContent = error.message || 'Unable to join the waitlist.';
+        waitlistButton.disabled = false;
+        waitlistButton.textContent = 'Join waitlist';
+      }
+    });
+
+    return el('li', { class: 'tier' }, [
+      el('div', { class: 'tier-info' }, [
+        el('h3', { text: tier.name }),
+        el('p', { class: 'price', text: formatMoney(tier.priceCents) }),
+        el('p', { class: 'badge badge-soldout', text: 'Sold out' }),
+      ]),
+      waitlistForm,
+      message,
+    ]);
+  }
+
   const input = el('input', { id: inputId, name: 'quantity', type: 'number', step: 1, min: 1, max, value: 1, disabled: soldOut });
   const button = el('button', { type: 'submit', class: 'primary', disabled: soldOut, text: soldOut ? 'Sold out' : 'Book' });
 

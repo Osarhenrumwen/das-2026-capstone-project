@@ -1,33 +1,51 @@
-// Build 5: open a SQLite database with node:sqlite (built into Node 22.13+).
-//
-// openDatabase(':memory:') gives a fresh, empty database that disappears when it
-// is closed. Tests use that. The server passes a file path, so data survives a
-// restart.
-
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { up as addPasswordHash } from './migrations/001-password-hash.js';
+import { up as addBuild8Schema } from './migrations/002-build-8.js';
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
+const MIGRATIONS = [
+  { version: 1, up: addPasswordHash },
+  { version: 2, up: addBuild8Schema },
+];
+
 export const MEMORY = ':memory:';
+
+function runMigrations(db) {
+  const currentVersion = db.prepare('PRAGMA user_version').get().user_version;
+
+  for (const migration of MIGRATIONS) {
+    if (migration.version <= currentVersion) continue;
+
+    db.exec('BEGIN IMMEDIATE');
+
+    try {
+      migration.up(db);
+      db.exec(`PRAGMA user_version = ${migration.version}`);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+}
 
 export function openDatabase(path = MEMORY) {
   if (path !== MEMORY) mkdirSync(dirname(path), { recursive: true });
 
   const db = new DatabaseSync(path);
-  // SQLite does not check FOREIGN KEY constraints unless it is asked to.
+
   db.exec('PRAGMA foreign_keys = ON;');
+
   if (path !== MEMORY) {
-    // Readers do not block the writer, and a second process waits up to 5 s
-    // for a lock instead of failing at once.
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec('PRAGMA busy_timeout = 5000;');
   }
+
   db.exec(SCHEMA);
-  // A database made before Build 9 has no password_hash column. CREATE TABLE IF
-  // NOT EXISTS does not change an existing table, so add the column here.
-  const userColumns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
-  if (!userColumns.includes('password_hash')) db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
+  runMigrations(db);
+
   return db;
 }

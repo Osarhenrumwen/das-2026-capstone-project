@@ -148,6 +148,11 @@ export async function pay(reference, paymentToken) {
     body: { paymentToken },
   });
 }
+export async function cancelBooking(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, {
+    method: 'POST',
+  });
+}
 
 // Organizer event management
 
@@ -182,6 +187,23 @@ export async function publishEvent(eventId) {
 export async function unpublishEvent(eventId) {
   return request(
     `/api/events/${encodeURIComponent(eventId)}/unpublish`,
+    { method: 'POST' },
+  );
+}
+export async function joinWaitlist({ tierId, quantity }) {
+  return request('/api/waitlist', {
+    method: 'POST',
+    body: { tierId, quantity },
+  });
+}
+
+export async function listMyWaitlistOffers() {
+  return request('/api/waitlist/offers');
+}
+
+export async function acceptWaitlistOffer(offerId) {
+  return request(
+    `/api/waitlist/offers/${encodeURIComponent(offerId)}/accept`,
     { method: 'POST' },
   );
 }
