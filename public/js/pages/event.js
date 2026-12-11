@@ -153,6 +153,18 @@ function showCheckout(event, tier, booking) {
 
   const pendingMessage = el('p', { class: 'meta', role: 'status', text: 'Your booking is pending payment. Complete payment to confirm your tickets.' });
 
+  const errorBox = el('p', { role: 'alert', class: 'error', text: '' });
+  const select = el('select', { id: 'card', name: 'card' }, [
+    el('option', { value: 'tok_success', text: 'Test card that works' }),
+    el('option', { value: 'tok_declined', text: 'Test card that is declined' }),
+  ]);
+  const payButton = el('button', { type: 'submit', class: 'primary', text: `Pay ${formatMoney(booking.amountCents)}` });
+  const form = el('form', { class: 'pay-form' }, [
+    el('label', { for: 'card', text: 'Payment method (test only, no real cards)' }),
+    select,
+    payButton,
+  ]);
+
   form.addEventListener('submit', async (submitEvent) => {
     submitEvent.preventDefault();
     errorBox.textContent = '';
