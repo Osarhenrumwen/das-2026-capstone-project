@@ -9,7 +9,8 @@ import { createSqliteRepository } from "./repositories/sqlite.js";
 import { createBookingService } from "./services/bookingService.js";
 import { createEventService } from "./services/eventService.js";
 import { createWaitlistService } from "./services/waitlistService.js";
-import { AUTH_SECRET, DATABASE_PATH, PORT, IDENTITY_MODE } from "./config.js";
+import { createCheckinService } from "./services/checkinService.js";
+import { AUTH_SECRET, TICKET_SECRET, DATABASE_PATH, PORT, IDENTITY_MODE } from "./config.js";
 import { createAuthService } from "./services/authService.js";
 
 // The one place where the layers are wired together. Tests call this too, and
@@ -20,6 +21,8 @@ export function createTicketingServer({
   paymentGateway = createMockPaymentGateway(),
   // The secret that signs login tokens. Tests pass their own.
   authSecret = AUTH_SECRET ?? randomBytes(32).toString("hex"),
+  // The secret that signs QR ticket tokens. Tests pass their own.
+  ticketSecret = TICKET_SECRET ?? randomBytes(32).toString("hex"),
   identityMode = 'bearer',
   now = () => new Date(),
   bookingService: suppliedBookingService,
@@ -29,10 +32,12 @@ export function createTicketingServer({
   const waitlistService = suppliedWaitlistService ?? createWaitlistService({ repository, now });
   const bookingService = suppliedBookingService ?? createBookingService({ repository, paymentGateway, waitlistService, now });
   const authService = createAuthService({ repository, authSecret });
+  const checkinService = createCheckinService({ repository, ticketSecret, now });
   const router = registerApiRoutes(new Router(), {
     eventService,
     bookingService,
     waitlistService,
+    checkinService,
     authService,
     authSecret,
     identityMode,
@@ -47,6 +52,14 @@ export function startServer(port = PORT, databasePath = DATABASE_PATH) {
       'AUTH_SECRET must be set to a string of at least 16 characters before starting the server.',
     );
   }
+   if (typeof TICKET_SECRET !== 'string' || TICKET_SECRET.length < 16) {
+    throw new Error(
+      'TICKET_SECRET must be set to a string of at least 16 characters before starting the server.',
+    );
+  }
+  if (TICKET_SECRET === AUTH_SECRET) {
+    throw new Error('TICKET_SECRET must be different from AUTH_SECRET.');
+  }
   const repository = createSqliteRepository({ path: databasePath });
   const paymentGateway = createMockPaymentGateway();
   const waitlistService = createWaitlistService({ repository });
@@ -57,6 +70,7 @@ export function startServer(port = PORT, databasePath = DATABASE_PATH) {
     bookingService,
     waitlistService,
     authSecret: AUTH_SECRET,
+    ticketSecret: TICKET_SECRET,
     identityMode: IDENTITY_MODE,
   });
   let expiryRunInProgress = false;
